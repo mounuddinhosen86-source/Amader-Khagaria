@@ -1,0 +1,247 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default deny all reads and writes
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'rifattechpoint@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptionalHttpsUrl(val, maxLen) {
+      return val is string && val.size() <= maxLen && (val == '' || val.matches('^https://.+'));
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // --- Entity Validation Blueprints (Synchronized with firebase-blueprint.json) ---
+    function isValidAppConfig(data) {
+      return data.keys().hasAll([
+        'appNameBn', 'appNameEn', 'taglineBn', 'taglineEn',
+        'shortDescBn', 'shortDescEn', 'fullDescBn', 'fullDescEn',
+        'apkUrl', 'versionName', 'versionCode', 'fileSize', 'releaseDate',
+        'minAndroid', 'sha256', 'releaseNotesBn', 'releaseNotesEn',
+        'contactEmail', 'contactPhone', 'contactAddressBn', 'contactAddressEn',
+        'facebookUrl', 'supportHoursBn', 'supportHoursEn', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'appNameBn', 'appNameEn', 'taglineBn', 'taglineEn',
+        'shortDescBn', 'shortDescEn', 'fullDescBn', 'fullDescEn',
+        'apkUrl', 'versionName', 'versionCode', 'fileSize', 'releaseDate',
+        'minAndroid', 'sha256', 'releaseNotesBn', 'releaseNotesEn',
+        'contactEmail', 'contactPhone', 'contactAddressBn', 'contactAddressEn',
+        'facebookUrl', 'supportHoursBn', 'supportHoursEn', 'updatedAt'
+      ]) &&
+      isBoundedString(data.appNameBn, 1, 80) &&
+      isBoundedString(data.appNameEn, 1, 80) &&
+      isBoundedString(data.taglineBn, 1, 180) &&
+      isBoundedString(data.taglineEn, 1, 180) &&
+      isBoundedString(data.shortDescBn, 1, 450) &&
+      isBoundedString(data.shortDescEn, 1, 450) &&
+      isBoundedString(data.fullDescBn, 1, 2500) &&
+      isBoundedString(data.fullDescEn, 1, 2500) &&
+      isOptionalHttpsUrl(data.apkUrl, 500) &&
+      isBoundedString(data.versionName, 1, 40) &&
+      data.versionCode is int && data.versionCode >= 1 && data.versionCode <= 1000000 &&
+      isBoundedString(data.fileSize, 0, 40) &&
+      isBoundedString(data.releaseDate, 0, 40) &&
+      isBoundedString(data.minAndroid, 0, 60) &&
+      isBoundedString(data.sha256, 0, 128) &&
+      isBoundedString(data.releaseNotesBn, 0, 2500) &&
+      isBoundedString(data.releaseNotesEn, 0, 2500) &&
+      isBoundedString(data.contactEmail, 0, 120) &&
+      isBoundedString(data.contactPhone, 0, 40) &&
+      isBoundedString(data.contactAddressBn, 0, 240) &&
+      isBoundedString(data.contactAddressEn, 0, 240) &&
+      isOptionalHttpsUrl(data.facebookUrl, 300) &&
+      isBoundedString(data.supportHoursBn, 0, 120) &&
+      isBoundedString(data.supportHoursEn, 0, 120) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidDownloadStats(data) {
+      return data.keys().hasAll(['totalDownloads', 'lastDownloadAt']) &&
+        data.keys().hasOnly(['totalDownloads', 'lastDownloadAt']) &&
+        data.totalDownloads is int &&
+        data.totalDownloads >= 0 &&
+        data.lastDownloadAt is timestamp;
+    }
+
+    function isValidScreenshot(data) {
+      return data.keys().hasAll([
+        'titleBn', 'titleEn', 'captionBn', 'captionEn',
+        'imageUrl', 'presetKey', 'order', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'titleBn', 'titleEn', 'captionBn', 'captionEn',
+        'imageUrl', 'presetKey', 'order', 'createdAt', 'updatedAt'
+      ]) &&
+      isBoundedString(data.titleBn, 1, 100) &&
+      isBoundedString(data.titleEn, 1, 100) &&
+      isBoundedString(data.captionBn, 0, 240) &&
+      isBoundedString(data.captionEn, 0, 240) &&
+      isOptionalHttpsUrl(data.imageUrl, 500) &&
+      data.presetKey in ['home', 'services', 'emergency', 'market', 'custom'] &&
+      data.order is int && data.order >= 0 && data.order <= 100 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll([
+        'titleBn', 'titleEn', 'bodyBn', 'bodyEn',
+        'severity', 'isActive', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'titleBn', 'titleEn', 'bodyBn', 'bodyEn',
+        'severity', 'isActive', 'createdAt', 'updatedAt'
+      ]) &&
+      isBoundedString(data.titleBn, 1, 140) &&
+      isBoundedString(data.titleEn, 1, 140) &&
+      isBoundedString(data.bodyBn, 0, 600) &&
+      isBoundedString(data.bodyEn, 0, 600) &&
+      data.severity in ['info', 'update', 'urgent'] &&
+      data.isActive is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll([
+        'senderName', 'senderContact', 'subject', 'message', 'status', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'senderName', 'senderContact', 'subject', 'message', 'status', 'createdAt'
+      ]) &&
+      isBoundedString(data.senderName, 1, 100) &&
+      isBoundedString(data.senderContact, 3, 120) &&
+      isBoundedString(data.subject, 1, 160) &&
+      isBoundedString(data.message, 1, 1500) &&
+      data.status in ['new', 'read'] &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'addedBy', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'addedBy', 'createdAt']) &&
+        isBoundedString(data.email, 3, 160) &&
+        isBoundedString(data.addedBy, 1, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /settings/appConfig {
+      allow get: if true;
+      allow create: if isAdmin() && isValidAppConfig(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isValidAppConfig(incoming()) && isAdmin() && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'appNameBn', 'appNameEn', 'taglineBn', 'taglineEn',
+          'shortDescBn', 'shortDescEn', 'fullDescBn', 'fullDescEn',
+          'apkUrl', 'versionName', 'versionCode', 'fileSize', 'releaseDate',
+          'minAndroid', 'sha256', 'releaseNotesBn', 'releaseNotesEn',
+          'contactEmail', 'contactPhone', 'contactAddressBn', 'contactAddressEn',
+          'facebookUrl', 'supportHoursBn', 'supportHoursEn', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /stats/downloads {
+      allow get: if true;
+      allow create: if isValidDownloadStats(incoming()) && incoming().lastDownloadAt == request.time && (
+        isAdmin() || incoming().totalDownloads == 1
+      );
+      allow update: if isValidDownloadStats(incoming()) && incoming().lastDownloadAt == request.time && (
+        (incoming().diff(existing()).affectedKeys().hasOnly(['totalDownloads', 'lastDownloadAt']) &&
+          incoming().totalDownloads == existing().totalDownloads + 1) ||
+        (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['totalDownloads', 'lastDownloadAt']))
+      );
+      allow delete: if false;
+    }
+
+    match /screenshots/{screenshotId} {
+      allow get: if isValidId(screenshotId);
+      allow list: if resource.data.order >= 0;
+      allow create: if isValidId(screenshotId) && isAdmin() && isValidScreenshot(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidScreenshot(incoming()) && isValidId(screenshotId) && isAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'titleBn', 'titleEn', 'captionBn', 'captionEn',
+          'imageUrl', 'presetKey', 'order', 'updatedAt'
+        ]);
+      allow delete: if isValidId(screenshotId) && isAdmin();
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId);
+      allow list: if resource.data.isActive == true || isAdmin();
+      allow create: if isValidId(announcementId) && isAdmin() && isValidAnnouncement(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidAnnouncement(incoming()) && isValidId(announcementId) && isAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'severity', 'isActive', 'updatedAt'
+        ]);
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    match /contactMessages/{messageId} {
+      allow get: if isValidId(messageId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(messageId) && isValidContactMessage(incoming()) &&
+        incoming().status == 'new' &&
+        incoming().createdAt == request.time;
+      allow update: if isValidContactMessage(incoming()) && isValidId(messageId) && isAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().senderName == existing().senderName &&
+        incoming().senderContact == existing().senderContact &&
+        incoming().subject == existing().subject &&
+        incoming().message == existing().message &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(messageId) && isAdmin();
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isAdmin() && isValidAdminUser(incoming()) &&
+        incoming().addedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(uid) && isBootstrappedAdmin();
+    }
+  }
+}

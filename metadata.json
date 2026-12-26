@@ -1,0 +1,6 @@
+{
+  "name": "Amader Khagaria",
+  "description": "Official Android APK download portal for আমাদের খাগরিয়া (Amader Khagaria) community super app with bilingual Bangla and English support, live release details, installation guide, and admin management console.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
